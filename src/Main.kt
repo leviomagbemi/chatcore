@@ -1,33 +1,44 @@
 
+import java.io.IOException
+
 /**
  * ChatCore - Console-Based Messaging Application
  *
- * ChatCore allows users to select a profile, view other users,
- * start conversations, and exchange messages.
+ * Module 2 builds on the Module 1 menu and profile selection.
+ * Users and messages now come from a TCP server instead of local data.
  */
-
 fun main() {
-    // Create sample user profiles for the messaging application.
-    val user1 = User(1, "Levi")
-    val user2 = User(2, "John")
-    val user3 = User(3, "Sarah")
+    val client = ChatClient()
 
-    // Store all registered users in one collection.
-    val users = listOf(user1, user2, user3)
+    // Module 1 created the sample users here.
+    // Module 2 requests them from the server.
+    val users = try {
+        client.getUsers()
+    } catch (error: IOException) {
+        println("Unable to connect to ChatCore server: ${error.message}")
+        println("Start ChatServer.kt first, then run Main.kt again.")
+        return
+    }
+
+    if (users.isEmpty()) {
+        println("There are no users available.")
+        return
+    }
 
     // Display the application welcome screen.
     println("========== CHATCORE ==========")
     println("Welcome to ChatCore!")
     println()
 
-    // Identify the person using ChatCore before opening the menu.
+    // Reuse the Module 1 profile selection function.
     val currentUser = selectUser(users)
 
     println()
     println("Welcome, ${currentUser.name}!")
     println()
 
-    // Keep the application running until the user chooses to exit.
+    // Keep the original four-option menu.
+    // Options 2 and 3 now communicate with the server.
     while (true) {
         println("1. View Available Users")
         println("2. Start New Conversation")
@@ -38,36 +49,33 @@ fun main() {
         print("Enter your choice: ")
         val choice = readln().toIntOrNull()
 
-        // Process the selected menu option.
         when (choice) {
             1 -> {
                 println()
                 println("Available Users:")
 
-                // Display the registered user profiles.
                 showUsers(users)
                 println()
             }
 
             2 -> {
-                // Conversation creation will be implemented here.
-                println("Starting conversations...")
+                // Send a message using the TCP client.
+                startConversation(currentUser, users, client)
             }
 
             3 -> {
-                // Existing conversations will be displayed here.
-                println("Loading conversations...")
+                // Retrieve conversations from the server.
+                viewConversations(currentUser, users, client)
             }
 
             4 -> {
-                // End the application when Exit is selected.
                 println("Exiting ChatCore...")
                 break
             }
 
             else -> {
-                // Reject unsupported menu selections.
                 println("Invalid choice. Please try again.")
+                println()
             }
         }
     }
@@ -76,7 +84,7 @@ fun main() {
 /**
  * Represents a registered ChatCore user.
  *
- * Each user has an ID for identification and a display name.
+ * Retained from Module 1.
  */
 data class User(
     val id: Int,
@@ -84,10 +92,20 @@ data class User(
 )
 
 /**
- * Displays the profiles of all registered users.
+ * Represents a message exchanged between two users.
  *
- * This function is reused during profile selection and
- * when the user chooses to view available users.
+ * Added in Module 2.
+ */
+data class ChatMessage(
+    val senderId: Int,
+    val recipientId: Int,
+    val text: String
+)
+
+/**
+ * Displays registered user profiles.
+ *
+ * Retained from Module 1.
  */
 fun showUsers(users: List<User>) {
     for ((id, name) in users) {
@@ -98,10 +116,8 @@ fun showUsers(users: List<User>) {
 /**
  * Searches for a user with the specified ID.
  *
- * Returns the matching user if found, otherwise null.
- *
- * The return type User? is nullable because the requested
- * ID might not belong to any registered user.
+ * Returns the matching user or null.
+ * Retained from Module 1.
  */
 fun getUser(id: Int, users: List<User>): User? {
     return users.find { it.id == id }
@@ -110,11 +126,7 @@ fun getUser(id: Int, users: List<User>): User? {
 /**
  * Handles profile selection when ChatCore starts.
  *
- * The user must select a valid profile before accessing
- * the main menu. Invalid entries trigger another attempt.
- *
- * Return type User (without ?) guarantees this function
- * returns an actual user rather than null.
+ * Retained from Module 1.
  */
 fun selectUser(users: List<User>): User {
     while (true) {
@@ -126,7 +138,6 @@ fun selectUser(users: List<User>): User {
         println()
         print("Enter your user ID: ")
 
-        // Int? allows invalid numeric input to produce null.
         val userId = readln().toIntOrNull()
 
         if (userId == null) {
@@ -135,8 +146,6 @@ fun selectUser(users: List<User>): User {
             continue
         }
 
-        // Kotlin smart casting now treats userId as Int,
-        // because null input has already been rejected.
         val user = getUser(userId, users)
 
         if (user == null) {
@@ -145,7 +154,128 @@ fun selectUser(users: List<User>): User {
             continue
         }
 
-        // A valid user has been found, so profile selection ends.
         return user
+    }
+}
+
+/**
+ * Starts a conversation with another ChatCore user.
+ *
+ * Added in Module 2 to replace the original
+ * "Starting conversations..." placeholder.
+ */
+fun startConversation(
+    currentUser: User,
+    users: List<User>,
+    client: ChatClient
+) {
+    println()
+    println("Who would you like to message?")
+
+    // Exclude the current user from the recipient list.
+    showUsers(users.filter { it.id != currentUser.id })
+
+    println()
+    print("Enter recipient ID (0 to cancel): ")
+
+    val recipientId = readln().toIntOrNull()
+
+    if (recipientId == 0) {
+        return
+    }
+
+    val recipient = recipientId?.let {
+        getUser(it, users)
+    }
+
+    if (recipient == null || recipient.id == currentUser.id) {
+        println("Invalid recipient.")
+        println()
+        return
+    }
+
+    print("Enter your message: ")
+    val text = readln().trim()
+
+    if (text.isEmpty()) {
+        println("You cannot send an empty message.")
+        println()
+        return
+    }
+
+    try {
+        // Send the message to the server over TCP.
+        client.sendMessage(
+            currentUser.id,
+            recipient.id,
+            text
+        )
+
+        println("Message sent to ${recipient.name}!")
+        println()
+
+    } catch (error: IOException) {
+        println("Unable to send message: ${error.message}")
+        println()
+    }
+}
+
+/**
+ * Displays conversations involving the current user.
+ *
+ * Added in Module 2 to replace the original
+ * "Loading conversations..." placeholder.
+ */
+fun viewConversations(
+    currentUser: User,
+    users: List<User>,
+    client: ChatClient
+) {
+    println()
+    var foundMessages = false
+
+    try {
+        for (otherUser in users) {
+            if (otherUser.id == currentUser.id) {
+                continue
+            }
+
+            // Fetch messages between the two users.
+            val messages = client.getMessages(
+                currentUser.id,
+                otherUser.id
+            )
+
+            if (messages.isEmpty()) {
+                continue
+            }
+
+            foundMessages = true
+
+            println("Conversation with ${otherUser.name}:")
+
+            for (message in messages) {
+                val sender = if (
+                    message.senderId == currentUser.id
+                ) {
+                    "You"
+                } else {
+                    otherUser.name
+                }
+
+                println("$sender: ${message.text}")
+            }
+
+            println()
+        }
+
+        if (!foundMessages) {
+            println("No conversations yet.")
+            println()
+        }
+
+    } catch (error: IOException) {
+        println("Unable to load conversations: ${error.message}")
+        println()
     }
 }
